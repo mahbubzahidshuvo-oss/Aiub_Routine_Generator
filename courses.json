@@ -1,0 +1,58 @@
+import json
+import pandas as pd
+from google.colab import files
+
+uploaded = files.upload()
+file_name = list(uploaded.keys())[0]
+df = pd.read_excel(file_name, sheet_name="Sheet1")
+
+df["Course Code"] = df["Course Code"].astype(str).str.strip().str.upper()
+df["Section"] = df["Section"].astype(str).str.strip()
+df["Status"] = df["Status"].astype(str).str.strip()
+
+def to_min(val):
+    t = pd.to_datetime(str(val).strip()).time()
+    return t.hour * 60 + t.minute
+
+valid = df[
+    df["Day"].notna()
+    & df["Start Time"].notna()
+    & df["End Time"].notna()
+    & (df["Status"].str.lower() != "cancel")
+].copy()
+
+valid["start_min"] = valid["Start Time"].apply(to_min)
+valid["end_min"] = valid["End Time"].apply(to_min)
+
+courses = []
+for class_id, grp in valid.groupby("Class ID"):
+    first = grp.iloc[0]
+    slots = [
+        {
+            "day": str(r["Day"]).strip(),
+            "start": int(r["start_min"]),
+            "end": int(r["end_min"]),
+            "time": f"{r['Start Time']} - {r['End Time']}",
+            "type": "" if pd.isna(r["Type"]) else str(r["Type"]).strip(),
+            "room": "" if pd.isna(r["Room"]) else str(r["Room"]).strip(),
+        }
+        for _, r in grp.iterrows()
+    ]
+    courses.append({
+        "classId": int(class_id) if str(class_id).isdigit() else str(class_id),
+        "code": first["Course Code"],
+        "title": str(first["Course Title"]).strip(),
+        "section": first["Section"],
+        "status": first["Status"],
+        "capacity": int(first["Capacity"]) if pd.notna(first["Capacity"]) else 0,
+        "count": int(first["Count"]) if pd.notna(first["Count"]) else 0,
+        "faculty": "" if pd.isna(first["Faculty"]) else str(first["Faculty"]).strip(),
+        "department": "" if pd.isna(first["Department"]) else str(first["Department"]).strip(),
+        "slots": slots,
+    })
+
+with open("courses.json", "w", encoding="utf-8") as f:
+    json.dump(courses, f, ensure_ascii=False)
+
+print("Exported sections:", len(courses))
+files.download("courses.json")
